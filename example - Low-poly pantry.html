@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Low-poly pantry</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap">
+<style>
+:root{--bg:#FFF8EF;--ink:#2B2D42;--soft:#6B6F8A;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1E2030;--ink:#F5EFE6;--soft:#A9AEC8;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1E2030;--ink:#F5EFE6;--soft:#A9AEC8;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Fredoka",system-ui,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:28px 16px 40px}
+h1{font-size:clamp(28px,5vw,44px);font-weight:600;margin:0 0 6px;letter-spacing:-.01em}
+p{margin:0 0 20px;color:var(--soft);font-size:17px}
+#stage{width:100%;line-height:0}
+#stage canvas{display:block;width:100%;touch-action:manipulation;cursor:pointer}
+#name{margin-top:14px;height:28px;font-size:22px;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Low-poly pantry</h1>
+<p>Sixteen flat meshes, each built from stacked polygons. Hover to wiggle, click to flip.</p>
+<div id="stage"></div>
+<div id="name" aria-live="polite">&nbsp;</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+const T = THREE, PI = Math.PI;
+const stage = document.getElementById('stage'), label = document.getElementById('name');
+const renderer = new T.WebGLRenderer({antialias:true, alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+stage.appendChild(renderer.domElement);
+const scene = new T.Scene();
+const cam = new T.OrthographicCamera(-1,1,1,-1,-10,10);
+
+// Each polygon is triangulated, then every triangle gets a slightly different shade: the low-poly look.
+const shade = [1,.9,1.08,.95,1.05];
+function mk(pts, color, z, hole){
+  const sh = new T.Shape(pts.map(p => new T.Vector2(p[0], p[1])));
+  if (hole) sh.holes.push(new T.Path(hole.map(p => new T.Vector2(p[0], p[1]))));
+  const g = new T.ShapeGeometry(sh).toNonIndexed();
+  const n = g.attributes.position.count / 3, c = [], b = new T.Color(color);
+  for (let i = 0; i < n; i++){
+    const k = shade[i % 5];
+    const col = k > 1 ? b.clone().lerp(new T.Color(1,1,1), k - 1) : b.clone().multiplyScalar(k);
+    for (let j = 0; j < 3; j++) c.push(col.r, col.g, col.b);
+  }
+  g.setAttribute('color', new T.Float32BufferAttribute(c, 3));
+  const m = new T.Mesh(g, new T.MeshBasicMaterial({vertexColors:true, side:T.DoubleSide}));
+  m.position.z = z;
+  return m;
+}
+const ngon = (cx,cy,rx,ry,n,rot=0) => Array.from({length:n}, (_,i) => { const a = rot + i/n*2*PI; return [cx + Math.cos(a)*rx, cy + Math.sin(a)*ry]; });
+const wavy = (cx,cy,r1,r2,n) => Array.from({length:n}, (_,i) => { const a = i/n*2*PI, r = i%2 ? r2 : r1; return [cx + Math.cos(a)*r, cy + Math.sin(a)*r]; });
+const arc = (cx,cy,rx,ry,a0,a1,n) => Array.from({length:n+1}, (_,i) => { const a = a0 + (a1-a0)*i/n; return [cx + Math.cos(a)*rx, cy + Math.sin(a)*ry]; });
+const rect = (cx,cy,w,h,rot) => [[-w,-h],[w,-h],[w,h],[-w,h]].map(([x,y]) => [cx + x*Math.cos(rot) - y*Math.sin(rot), cy + x*Math.sin(rot) + y*Math.cos(rot)]);
+
+// Layers are separated in z by 0.01 so surfaces never z-fight.
+function art(layers, dy = 0){
+  const g = new T.Group();
+  layers.forEach((l, i) => { const m = mk(l[0], l[1], .05 + i*.01, l[2]); g.add(m); });
+  g.position.y = dy; g.userData.dy = dy;
+  return g;
+}
+
+const zig = [];
+for (let i = 0; i <= 10; i++) zig.push([-1 + i*.2, i%2 ? .02 : .14]);
+
+const foods = [
+ {name:'Burger', bg:'#BFE3F5', make:() => art([
+  [[[-.95,-.55],[.95,-.55],[.9,-.78],[.7,-.88],[-.7,-.88],[-.9,-.78]],'#E28F2E'],
+  [[[-.92,-.38],[-.85,-.3],[.85,-.3],[.92,-.38],[.92,-.47],[.85,-.55],[-.85,-.55],[-.92,-.47]],'#7A4A2E'],
+  [[[-.95,-.2],[.95,-.2],[.95,-.3],[.4,-.3],[.3,-.5],[.15,-.3],[-.95,-.3]],'#FFC93C'],
+  [[[-.9,-.08],[.9,-.08],[.9,-.2],[-.9,-.2]],'#E8473F'],
+  [[...zig,[1,-.08],[-1,-.08]],'#6CC24A'],
+  [arc(0,.1,.95,.7,0,PI,8),'#F2A03D'],
+  ...[[-.35,.5],[0,.62],[.35,.5],[.18,.36],[-.2,.33]].map(p => [ngon(p[0],p[1],.09,.05,4,.5),'#FFF1C9'])
+ ], .05)},
+ {name:'Pizza slice', bg:'#FFD6E0', make:() => art([
+  [[[-.8,.6],[.8,.6],[0,-1]],'#FFC845'],
+  [[[-.9,.55],[.9,.55],[.95,.75],[.8,.92],[0,1],[-.8,.92],[-.95,.75]],'#D98A3D'],
+  [ngon(-.2,.25,.2,.2,6),'#D7373F'], [ngon(.25,.35,.17,.17,6),'#D7373F'], [ngon(.02,-.3,.14,.14,6),'#D7373F'],
+  [ngon(.2,-.05,.1,.05,4,.8),'#3FA34D'], [ngon(-.3,.55-.35,.1,.05,4,.3),'#3FA34D']
+ ])},
+ {name:'Ice cream', bg:'#FFF0B8', make:() => art([
+  [[[-.42,0],[.42,0],[0,-1]],'#E3A857'],
+  [[[0,-.12],[.18,-.3],[0,-.55],[-.18,-.3]],'#C98B3C'],
+  [ngon(0,.2,.6,.5,9),'#FF8FB1'],
+  [[[-.62,.05],[.62,.05],[.5,-.08],[.25,.02],[0,-.1],[-.25,.02],[-.5,-.08]],'#F2709A'],
+  [ngon(0,.68,.42,.38,8),'#7FDCC7'],
+  [ngon(0,1.05,.13,.13,6),'#E02D4B'],
+  [[[0,1.15],[.04,1.15],[.12,1.3],[.08,1.3]],'#3FA34D']
+ ], -.12)},
+ {name:'Soda', bg:'#C9F2E1', make:() => art([
+  [[[.12,.8],[.22,.8],[.4,1.2],[.3,1.2]],'#4ECDC4'],
+  [[[-.55,.55],[.55,.55],[.4,-.9],[-.4,-.9]],'#E8343C'],
+  [[[-.5,.2],[.5,.2],[.46,-.25],[-.46,-.25]],'#FFF4E0'],
+  [ngon(0,-.02,.17,.17,5,.4),'#E8343C'],
+  [[[-.62,.55],[.62,.55],[.58,.72],[-.58,.72]],'#2B2D42'],
+  [arc(0,.72,.45,.16,0,PI,5),'#3D405B']
+ ], -.1)},
+ {name:'Coffee', bg:'#F9D2C4', make:() => art([
+  [ngon(0,-.62,.95,.2,10),'#B9D6E6'],
+  [ngon(.62,-.05,.34,.3,7),'#3EC1B3', ngon(.62,-.05,.17,.15,6)],
+  [[[-.62,.3],[.62,.3],[.5,-.5],[.3,-.6],[-.3,-.6],[-.5,-.5]],'#3EC1B3'],
+  [[[-.56,0],[.56,0],[.52,-.3],[-.52,-.3]],'#FFF5E6'],
+  [ngon(0,.3,.62,.12,10),'#6B3E26'], [ngon(0,.3,.3,.06,6),'#C99A6B'],
+  [[[-.5,.5],[-.4,.5],[-.3,.75],[-.4,1],[-.5,1],[-.4,.75]],'#FFFFFF'],
+  [[[.1,.5],[.2,.5],[.3,.75],[.2,1],[.1,1],[.2,.75]],'#FFFFFF']
+ ], .05)},
+ {name:'Donut', bg:'#C8DDFB', make:() => art([
+  [ngon(0,-.07,.95,.95,10),'#E8A867', ngon(0,-.07,.28,.28,8)],
+  [wavy(0,.02,.9,.76,14),'#FF6FA5', ngon(0,.02,.28,.28,8)],
+  ...[0,.8,1.6,2.4,3.2,4,4.8,5.6].map((a,i) => [rect(Math.cos(a+.2)*.6, .02 + Math.sin(a+.2)*.6, .13,.035, a*1.7), ['#FFFFFF','#FFD23F','#3EC1B3','#5B8DEF'][i%4]])
+ ])},
+ {name:'Bubble tea', bg:'#E3D4F7', make:() => art([
+  [[[.1,.7],[.22,.7],[.42,1.15],[.3,1.15]],'#FF8FB1'],
+  [[[-.5,.55],[.5,.55],[.38,-.9],[-.38,-.9]],'#E9C9A0'],
+  [[[-.5,.55],[.5,.55],[.47,.3],[-.47,.3]],'#CFEAF2'],
+  [arc(0,.55,.5,.3,0,PI,7),'#D7EEF5'],
+  [[[-.4,.2],[-.32,.2],[-.26,-.7],[-.32,-.7]],'#FFF4E0'],
+  ...[[-.18,-.75],[.08,-.8],[.24,-.68],[-.04,-.58],[-.2,-.5],[.16,-.45]].map(p => [ngon(p[0],p[1],.1,.1,5),'#3B2A2A'])
+ ], -.08)},
+ {name:'Watermelon', bg:'#D2F0F0', make:() => art([
+  [arc(0,.45,1.05,1.2,PI,2*PI,9),'#2E9E4F'],
+  [arc(0,.45,.93,1.06,PI,2*PI,9),'#E8F5D0'],
+  [arc(0,.45,.82,.95,PI,2*PI,9),'#FF4F5E'],
+  ...[[-.45,.1],[0,-.05],[.45,.1],[-.22,-.3],[.22,-.32]].map(p => [ngon(p[0],p[1],.06,.1,4),'#2A1A1A'])
+ ], .12)},
+ {name:'Dim sum', bg:'#DCEBC4', make:() => { const dm=(cx,cy,s)=>[[arc(cx,cy,.46*s,.55*s,0,PI,6),'#FFF3E0'],...[-1,0,1].map(k=>[ngon(cx+k*.17*s,cy+.42*s,.05*s,.07*s,3,PI/2),'#EBD2AE'])]; return art([
+  [ngon(0,-.3,.98,.22,10),'#A87B43'],
+  ...dm(0,-.1,.9), ...dm(-.45,-.3,1), ...dm(.45,-.3,1),
+  [[[-.95,-.3],[.95,-.3],[.85,-.85],[-.85,-.85]],'#D4A862'],
+  [[[-.9,-.3],[.9,-.3],[.89,-.38],[-.89,-.38]],'#B98A4E'],
+  ...[-.6,-.2,.2,.6].map(x=>[rect(x,-.62,.03,.2,0),'#A87B43']),
+  [[[-.35,.6],[-.25,.6],[-.15,.82],[-.25,1.05],[-.35,1.05],[-.25,.82]],'#FFFFFF'],
+  [[[.15,.6],[.25,.6],[.35,.82],[.25,1.05],[.15,1.05],[.25,.82]],'#FFFFFF']
+ ], -.1); }},
+ {name:'Cookies', bg:'#CFE6FF', make:() => { const ck=(cx,cy,r,c1,c2,chips)=>[[wavy(cx,cy,r,r*.93,16),c1],[ngon(cx,cy,r*.82,r*.82,9),c2],...chips.map(p=>[ngon(cx+p[0]*r,cy+p[1]*r,.1*r+.02,.09*r+.02,4,.6),'#4A2C1D'])]; return art([
+  ...ck(.3,.3,.62,'#C98B45','#D9A15B',[[-.3,.2],[.2,-.3],[.35,.25],[-.1,-.1],[0,.5]]),
+  ...ck(-.2,-.25,.72,'#D69A50','#E5B26A',[[-.4,.1],[.3,.35],[.1,-.35],[.45,-.1],[-.1,.4],[-.3,-.4]])
+ ]); }},
+ {name:'Soft cake', bg:'#D7F2E8', make:() => art([
+  [ngon(0,-.85,1,.14,10),'#E9EEF5'],
+  [[[-.7,-.85],[.7,-.85],[.7,-.35],[-.7,-.35]],'#F6D08A'],
+  [[[-.72,-.35],[.72,-.35],[.72,-.22],[-.72,-.22]],'#FFF8F0'],
+  [[[-.7,-.22],[.7,-.22],[.7,.2],[-.7,.2]],'#F6D08A'],
+  [[[-.75,.45],[.75,.45],[.75,.15],[.55,.15],[.5,0],[.35,.15],[-.1,.15],[-.2,-.05],[-.35,.15],[-.75,.15]],'#FF9EB8'],
+  [ngon(-.45,.5,.15,.1,6),'#FFFFFF'], [ngon(.45,.5,.15,.1,6),'#FFFFFF'],
+  [[[-.22,.8],[.22,.8],[0,.45]],'#E8343C'],
+  [[[-.12,.8],[.12,.8],[0,.92]],'#3FA34D']
+ ], .05)},
+ {name:'Avocado toast', bg:'#FFD6D6', make:() => art([
+  [[[-.75,-.9],[.75,-.9],[.75,.2],[.9,.35],[.85,.75],[.4,.9],[-.4,.9],[-.85,.75],[-.9,.35],[-.75,.2]],'#C98B45'],
+  [[[-.6,-.75],[.6,-.75],[.6,.25],[.75,.4],[.7,.65],[.35,.75],[-.35,.75],[-.7,.65],[-.75,.4],[-.6,.25]],'#F3D9A0'],
+  [ngon(0,.05,.58,.55,9),'#9BCB5A'],
+  [wavy(0,.05,.38,.3,10),'#FFFFFF'],
+  [ngon(0,.05,.14,.14,6),'#FFB627'],
+  [ngon(-.38,-.45,.13,.13,6),'#E8473F'], [ngon(.38,-.42,.13,.13,6),'#E8473F'],
+  [ngon(0,-.55,.06,.04,4),'#3FA34D']
+ ])},
+ {name:'Salad bowl', bg:'#FFE9C7', make:() => art([
+  [ngon(0,.1,.9,.3,10),'#6CC24A'],
+  [ngon(-.45,.38,.32,.24,4,.4),'#4CAF50'], [ngon(.1,.5,.32,.26,4,-.2),'#8BD65A'], [ngon(.5,.3,.3,.22,4,.3),'#4CAF50'],
+  [ngon(-.1,.28,.17,.17,6),'#E8473F'], [ngon(.55,.12,.15,.15,6),'#E8473F'], [ngon(-.6,.15,.14,.14,6),'#B6E388'],
+  [ngon(.25,.2,.07,.07,4),'#FFD23F'], [ngon(-.3,.58,.07,.07,4),'#FFD23F'],
+  [arc(0,.05,.95,.85,PI,2*PI,8),'#5B8DEF'],
+  [[[-1,.05],[1,.05],[.97,.17],[-.97,.17]],'#4A78D6'],
+  [[[-.7,-.15],[-.5,-.15],[-.35,-.55],[-.45,-.55]],'#8FB1F5']
+ ], .05)},
+ {name:'Sushi', bg:'#E6F4C9', make:() => { const mk2=(x,y,r,f)=>[[ngon(x,y,r,r,8),'#2B2D42'],[ngon(x,y,r*.78,r*.78,8),'#FFFFFF'],[ngon(x,y,r*.4,r*.4,6),f],[ngon(x,y,r*.16,r*.16,5),'#7FD14B']]; return art([
+  ...mk2(-.42,.35,.48,'#FF7A5C'), ...mk2(.5,.45,.38,'#FFC93C'),
+  [[[-.55,-.8],[.55,-.8],[.55,-.45],[-.55,-.45]],'#FFFFFF'],
+  [[[-.62,-.5],[.62,-.5],[.55,-.22],[0,-.15],[-.55,-.22]],'#FF7A5C'],
+  [[[-.3,-.5],[-.15,-.5],[-.05,-.2],[-.2,-.2]],'#FFD1C2'], [[[.15,-.48],[.3,-.48],[.4,-.2],[.25,-.2]],'#FFD1C2'],
+  [ngon(.85,-.65,.13,.1,5),'#8BD65A']
+ ]); }},
+ {name:'Cupcake', bg:'#FFE8A6', make:() => art([
+  [[[-.6,-.1],[.6,-.1],[.45,-.9],[-.45,-.9]],'#5B8DEF'],
+  [rect(-.25,-.5,.05,.38,.12),'#8FB1F5'], [rect(0,-.5,.05,.4,0),'#8FB1F5'], [rect(.25,-.5,.05,.38,-.12),'#8FB1F5'],
+  [ngon(0,.05,.7,.28,8),'#FF8FB1'], [ngon(0,.35,.5,.24,8),'#FF6FA5'], [ngon(0,.6,.3,.2,7),'#FF8FB1'],
+  [ngon(0,.85,.12,.12,6),'#E02D4B'],
+  [rect(-.35,.08,.07,.025,.5),'#FFFFFF'], [rect(.3,.12,.07,.025,-.4),'#FFD23F'], [rect(0,.35,.07,.025,.2),'#3EC1B3'], [rect(-.2,.4,.07,.025,-.6),'#FFFFFF']
+ ], .05)},
+ {name:'Croissant', bg:'#D5D0F7', make:() => { const seg=(cx,cy,rx,ry,r)=>ngon(0,0,rx,ry,8).map(([x,y])=>[cx+x*Math.cos(r)-y*Math.sin(r), cy+x*Math.sin(r)+y*Math.cos(r)]); return art([2,-2,1,-1,0].map(k=>[seg(k*.4,.1-k*k*.12,.27,.55-Math.abs(k)*.11,k*.4), Math.abs(k)==1?'#F0B860':'#E0A04A']).concat([[seg(0,.2,.1,.3,0),'#FFD58A']]), -.1); }}
+];
+
+const tiles = foods.map((f, i) => {
+  const g = new T.Group(), h = 1.1, c = .28;
+  g.add(mk([[-h+c,-h],[h-c,-h],[h,-h+c],[h,h-c],[h-c,h],[-h+c,h],[-h,h-c],[-h,-h+c]], f.bg, 0));
+  const a = f.make(); a.scale.setScalar(.9);
+  const holder = new T.Group(); holder.add(a); g.add(holder);
+  scene.add(g);
+  return {g, holder, a, base:a.position.y, name:f.name, hover:0, flip:0, flipTo:0, phase:i*.9};
+});
+
+const TS = 2.4;
+let cols = 4, hw = 1, hh = 1;
+function layout(){
+  const w = stage.clientWidth;
+  cols = w < 640 ? 2 : 4;
+  const rows = foods.length / cols;
+  renderer.setSize(w, w * rows / cols);
+  hw = cols * TS / 2; hh = rows * TS / 2;
+  Object.assign(cam, {left:-hw, right:hw, top:hh, bottom:-hh});
+  cam.updateProjectionMatrix();
+  tiles.forEach((t, i) => t.g.position.set(-hw + TS*(i % cols + .5), hh - TS*(Math.floor(i / cols) + .5), 0));
+}
+addEventListener('resize', layout); layout();
+
+let hovered = null;
+const cv = renderer.domElement;
+function pick(e){
+  const r = cv.getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width * 2 - 1) * hw, y = (1 - (e.clientY - r.top) / r.height * 2) * hh;
+  return tiles.find(t => Math.abs(x - t.g.position.x) < 1.1 && Math.abs(y - t.g.position.y) < 1.1) || null;
+}
+cv.addEventListener('pointermove', e => { hovered = pick(e); label.textContent = hovered ? hovered.name : '\u00a0'; });
+cv.addEventListener('pointerleave', () => { hovered = null; label.textContent = '\u00a0'; });
+cv.addEventListener('click', e => { const t = pick(e); if (t){ t.flipTo += PI; label.textContent = t.name; } });
+
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clock = new T.Clock();
+renderer.setAnimationLoop(() => {
+  const time = clock.getElapsedTime();
+  tiles.forEach(t => {
+    t.hover += ((t === hovered ? 1 : 0) - t.hover) * .15;
+    t.flip += (t.flipTo - t.flip) * .12;
+    const idle = still ? 0 : 1;
+    t.holder.rotation.y = t.flip;
+    t.holder.rotation.z = Math.sin(time*(2 + t.hover*6) + t.phase) * (.03*idle + .08*t.hover);
+    t.holder.position.y = Math.sin(time*1.4 + t.phase) * .04 * idle;
+    t.holder.scale.setScalar(1 + t.hover*.12);
+  });
+  renderer.render(scene, cam);
+});
+</script>
+</body>
+</html>

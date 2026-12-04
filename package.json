@@ -1,0 +1,11 @@
+{
+  "name": "city-world",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": { "dev": "npx serve .", "build": "bash build.sh" },
+  "devDependencies": {
+    "esbuild": "^0.21.5",
+    "javascript-obfuscator": "^4.1.0"
+  }
+}
